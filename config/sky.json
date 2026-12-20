@@ -80,11 +80,11 @@
     },
     {
       "elevation_deg": -4,
-      "exposure_ev": -1.2
+      "exposure_ev": -0.9
     },
     {
       "elevation_deg": -2,
-      "exposure_ev": -1.8,
+      "exposure_ev": -1.5,
       "sky": {
         "ozone_density": 1.5
       }
@@ -98,14 +98,14 @@
     },
     {
       "elevation_deg": 2,
-      "exposure_ev": -3.0,
+      "exposure_ev": -2.8,
       "sky": {
         "ozone_density": 2.0
       }
     },
     {
       "elevation_deg": 4,
-      "exposure_ev": -3.5,
+      "exposure_ev": -2.6,
       "sky": {
         "air_density": 1.5,
         "ozone_density": 2.5,
@@ -114,7 +114,7 @@
     },
     {
       "elevation_deg": 6,
-      "exposure_ev": -3.6,
+      "exposure_ev": -2.4,
       "sky": {
         "air_density": 1.0,
         "ozone_density": 2.5,
@@ -123,16 +123,16 @@
     },
     {
       "elevation_deg": 12,
-      "exposure_ev": -3.4,
+      "exposure_ev": -2.2,
       "sky": {
         "air_density": 1.0,
-        "ozone_density": 4.0,
+        "ozone_density": 3.5,
         "aerosol_density": 0.15
       }
     },
     {
       "elevation_deg": 18,
-      "exposure_ev": -3.2,
+      "exposure_ev": -2.2,
       "sky": {
         "air_density": 1.0,
         "ozone_density": 6.0,
@@ -141,7 +141,7 @@
     },
     {
       "elevation_deg": 24,
-      "exposure_ev": -3.0,
+      "exposure_ev": -2.0,
       "sky": {
         "air_density": 1.0,
         "ozone_density": 8.0,
@@ -150,19 +150,19 @@
     },
     {
       "elevation_deg": 40,
-      "exposure_ev": -3.0,
+      "exposure_ev": -2.0,
       "sky": {
         "air_density": 0.9,
-        "ozone_density": 8.0,
+        "ozone_density": 10.0,
         "aerosol_density": 0.1
       }
     },
     {
       "elevation_deg": 60,
-      "exposure_ev": -3.0,
+      "exposure_ev": -2.0,
       "sky": {
         "air_density": 0.8,
-        "ozone_density": 8.0,
+        "ozone_density": 10.0,
         "aerosol_density": 0.1
       }
     }
