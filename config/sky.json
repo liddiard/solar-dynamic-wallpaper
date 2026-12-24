@@ -37,7 +37,7 @@
     },
     "brightness": {
       "min": 0.01,
-      "power": 4.5
+      "power": 4
     },
     "halo": {
       "peak": 0.5,
