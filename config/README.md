@@ -271,15 +271,15 @@ uses an interpolated exposure, the base `sky` settings and
 > `look` and `gamma` define the **delivered** grade too. Only `enabled`,
 > `max_size` and `fixed_ev` are review-only.
 
-| Option           | Meaning                                                                                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`        | Render review previews and contact sheets. Masters and the manifest are still produced when false; only the previews and sheets are skipped.                                          |
-| `max_size`       | Longest edge of a preview PNG in pixels. The master is scaled down to fit; previews are never upscaled. Also used for sweep renders.                                                  |
-| `display_device` | Display colour space used for previews and for the graded PNGs. Must be a device exposed by Blender's OCIO config. `build_wallpaper.py` expects the final HEIC to be Display P3.      |
-| `view_transform` | Display transform (tone mapping) used for previews and the grade. AgX is Blender's modern filmic-style transform with a long highlight roll-off that desaturates very bright colours. |
-| `look`           | OCIO look applied on top of the view transform, such as an AgX contrast look. `"None"` means no additional look.                                                                      |
-| `gamma`          | Extra gamma correction applied after the display transform. `1.0` is neutral.                                                                                                         |
-| `fixed_ev`       | Exposure in stops for the "fixed" contact sheet only. It shows the honest day-to-night luminance progression and is not used for grading.                                             |
+| Option           | Meaning                                                                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`        | Render review previews and contact sheets. Masters and the manifest are still produced when false; only the previews and sheets are skipped.                                                                             |
+| `max_size`       | Longest edge of a preview PNG in pixels. The master is scaled down to fit; previews are never upscaled. Also used for sweep renders.                                                                                     |
+| `display_device` | Display colour space used for previews and for the graded PNGs. Must be a device exposed by Blender's OCIO config. `build_wallpaper.py` expects the final HEIC to be Display P3.                                         |
+| `view_transform` | Display transform (tone mapping) used for previews and the grade. See Blender's [Color Spaces documentation](https://docs.blender.org/manual/en/latest/render/color_management/color_spaces.html) for available options. |
+| `look`           | OCIO look applied on top of the view transform, such as an ACES 2.0 contrast look. `"None"` means no additional look.                                                                                                    |
+| `gamma`          | Extra gamma correction applied after the display transform. `1.0` is neutral.                                                                                                                                            |
+| `fixed_ev`       | Exposure in stops for the "fixed" contact sheet only. It shows the honest day-to-night luminance progression and is not used for grading.                                                                                |
 
 Per-frame exposure is not configured here. It lives with the sun position in
 `sun_positions[].exposure_ev`, so the altitude and its associated exposure are

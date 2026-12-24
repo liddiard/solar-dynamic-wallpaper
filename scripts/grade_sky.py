@@ -1,6 +1,6 @@
 """Grade approved sky masters into display-referred 16-bit PNGs.
 
-Runs inside Blender because the AgX / Display P3 view transform lives in
+Runs inside Blender because the ACES 2.0 / Display P3 view transform lives in
 Blender's OCIO config; doing it here keeps the grade identical to the previews
 that were signed off.
 

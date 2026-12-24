@@ -3,7 +3,7 @@
 
 The dither has to happen in display space: that is where the HEIC's bit depth
 quantizes the smooth sky gradient, so noise added earlier (in scene-linear)
-would be remapped unevenly by the AgX curve.
+would be remapped unevenly by the ACES 2.0 curve.
 
 Noise is triangular (TPDF) and identical across the three channels, so it reads
 as fine grain on a sky rather than colour speckle. Amplitude is expressed in

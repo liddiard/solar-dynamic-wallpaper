@@ -12,13 +12,13 @@ Nighttime sky detail showing stars (not visible in grid above):
 
 ## Pipeline
 
-| stage      | tool                            | output                                     |
-| ---------- | ------------------------------- | ------------------------------------------ |
-| 1. render  | Blender 5.3 / Cycles            | 32-bit float OpenEXR masters, scene-linear |
-| 2. grade   | Blender OCIO (AgX → Display P3) | 16-bit RGB PNGs with ICC profile           |
-| 3. stars   | numpy                           | display-space star overlay                 |
-| 4. dither  | numpy                           | dithered PNGs (display space)              |
-| 5. package | `wallpapper`                    | `.heic` with solar metadata                |
+| stage      | tool                                 | output                                     |
+| ---------- | ------------------------------------ | ------------------------------------------ |
+| 1. render  | Blender 5.3 / Cycles                 | 32-bit float OpenEXR masters, scene-linear |
+| 2. grade   | Blender OCIO (ACES 2.0 → Display P3) | 16-bit RGB PNGs with ICC profile           |
+| 3. stars   | numpy                                | display-space star overlay                 |
+| 4. dither  | numpy                                | dithered PNGs (display space)              |
+| 5. package | `wallpapper`                         | `.heic` with solar metadata                |
 
 Each stage is runnable on its own.
 
@@ -90,7 +90,7 @@ Script #1 under [Usage](#usage) also writes a manifest, per-frame previews, and 
 ```
 out/<tag>/
   exr/                     masters, 32-bit float, Blender-native Linear Rec.709
-  preview/{anchors,fixed}/ 512 px review PNGs, AgX / Display P3
+  preview/{anchors,fixed}/ 512 px review PNGs, ACES 2.0 / Display P3
   png/                     graded 16-bit Display P3
   png-stars/               same, plus the night star layer
   png-dithered/            same, plus dither
@@ -135,7 +135,7 @@ scripts/
   sky_plan.py        pure config validation, frame planning and camera math
   sky_scene.py       Blender scene construction and camera application
   render_sky.py      batch renderer, contact sheets, manifest, sweeps
-  grade_sky.py       AgX / Display P3 grade to 16-bit PNG (Blender)
+  grade_sky.py       ACES 2.0 / Display P3 grade to 16-bit PNG (Blender)
   stars.py           deterministic star field model (numpy)
   add_stars.py       post-grade star compositor
   dither_pngs.py     display-space TPDF dither
@@ -164,8 +164,8 @@ out/               generated artefacts (gitignored)
 - **Sun azimuth can change per altitude.** `sky.sun_azimuth_deg` is the default; a `sun_positions` entry's `azimuth_deg` can override it. The current config keeps every frame front-lit at azimuth 0; giving high-sun frames a different `azimuth_deg` (for example 180) turns them away from the aureole. The anti-solar sky is darker, so `sun_positions[].exposure_ev` is the place to rebalance those frames.
 - **Sky settings can change per altitude.** A `sun_positions` entry may carry a `sky` object whose keys are shallow-merged over the base `sky` block. This allows, for example, a lower aerosol density on high-sun frames without changing the sunset frames. `sun_azimuth_deg` is base-only; use `azimuth_deg` for per-frame azimuth.
 - **Masters are Linear Rec.709.** Blender ignores per-output linear colors for EXR, so the working space is recorded in the manifest. Float preserves out-of-gamut values as negative components, so nothing is lost by grading later.
-- **Exposure is not baked in.** Per-frame exposure lives in `sun_positions[].exposure_ev` and is applied at grade time. It was tuned by eye: AgX desaturates as exposure rises, so brighter sky means less saturated sky, and brightness was preferred.
-- **Dither happens in display space**, after AgX, because that is where the HEIC quantizes the gradient. It is TPDF and monochrome, so it reads as grain rather than color noise; noise is expensive for the encoder, which is why the dithered wallpaper is ~40 MB versus ~5 MB without.
+- **Exposure is not baked in.** Per-frame exposure lives in `sun_positions[].exposure_ev` and is applied at grade time. It was tuned by eye.
+- **Dither happens in display space**, after ACES 2.0, because that is where the HEIC quantizes the gradient. It is TPDF and monochrome, so it reads as grain rather than color noise; noise is expensive for the encoder, which is why the dithered wallpaper is ~40 MB versus ~5 MB without.
 - **Stars are a post-grade overlay.** `add_stars.py` generates one catalog from `stars.seed` and reuses it at every altitude, so star positions never move. Each star is a single integer pixel; a small Gaussian halo (σ 1.2 px, radius 4 px, peak 25%) supplies the glow. The layer is added in display space and scaled by a smoothstep fade across the configured `stars.fade` range (currently 0° to −20°), matching the reference canvas `lighter` blend and its opacity animation. Because the overlay happens after the grade, the per-frame exposure values do not brighten the stars at −24° relative to −18°.
 - **Star color is computed, not tabulated.** Temperature is sampled from a log-normal (median 6000 K, σ 0.30 in log space, clipped to 2500–20000 K), converted through the Planckian locus to linear Display P3, then encoded with the sRGB transfer function. Brightness follows a power law, so most stars are faint and a few are bright.
 - **The 1 px cores survive the HEIC.** The wallpaper is 10-bit 4:4:4 HEVC; a round trip at quality 70 and 95 preserved the single-pixel cores in testing. The wallpaper still needs to be exact-fit: macOS scaling would blur them.

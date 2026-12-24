@@ -45,7 +45,7 @@ def minimal_config() -> dict[str, Any]:
             "enabled": True,
             "max_size": 32,
             "display_device": "Display P3",
-            "view_transform": "AgX",
+            "view_transform": "ACES 2.0",
             "look": "None",
             "gamma": 1.0,
             "fixed_ev": -5.4,
