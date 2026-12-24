@@ -26,7 +26,7 @@
     "count": 3200,
     "seed": 3,
     "fade": {
-      "start_elevation_deg": -2,
+      "start_elevation_deg": 0,
       "full_elevation_deg": -18
     },
     "temperature": {
