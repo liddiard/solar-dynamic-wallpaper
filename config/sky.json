@@ -83,7 +83,7 @@
       "exposure_ev": 1.0,
       "sky": {
         "air_density": 2.0,
-        "aerosol_density": 0.5
+        "aerosol_density": 1.0
       }
     },
     {
