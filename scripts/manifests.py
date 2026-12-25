@@ -82,6 +82,7 @@ class GradeFrame(TypedDict):
     max: float
     white_clip_fraction: float
     black_clip_fraction: float
+    gamut_compressed_fraction: float
 
 
 class GradeOutput(TypedDict):

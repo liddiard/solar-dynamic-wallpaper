@@ -1,8 +1,7 @@
 """Read and write 16-bit Display P3 PNGs for the post-processing stages.
 
-The graded frames are 16-bit RGB PNGs tagged with the Display P3 profile. Both
-the star compositor and the dither stage need to read and write that exact
-format, so the ImageMagick calls live here rather than in either script.
+The grader, star compositor and dither stage use the same 16-bit RGB PNGs
+tagged with the Display P3 profile.
 """
 
 from __future__ import annotations
@@ -57,7 +56,7 @@ def write_rgb16(path: Path, pixels: np.ndarray) -> None:
             # creation/modification timestamps in tEXt chunks.
             "-define",
             "png:exclude-chunks=date,time",
-            str(path),
+            f"PNG48:{path}",
         ],
         input=payload,
         check=True,

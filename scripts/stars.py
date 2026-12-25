@@ -20,7 +20,8 @@ from typing import Any
 
 import numpy as np
 
-# Display P3 uses the sRGB transfer function.
+from color import encode_srgb
+
 # XYZ (D65) to linear Display P3, from the Display P3 specification.
 XYZ_TO_LINEAR_P3 = np.array(
     [
@@ -157,16 +158,6 @@ def blackbody_linear_p3(temperature_k: np.ndarray) -> np.ndarray:
     rgb = np.clip(xyz @ XYZ_TO_LINEAR_P3.T, 0.0, None)
     peak = np.maximum(rgb.max(axis=-1, keepdims=True), 1e-12)
     return rgb / peak
-
-
-def encode_srgb(linear: np.ndarray) -> np.ndarray:
-    """Apply the sRGB transfer function, which Display P3 also uses."""
-    clipped = np.clip(linear, 0.0, 1.0)
-    return np.where(
-        clipped <= 0.0031308,
-        12.92 * clipped,
-        1.055 * np.power(clipped, 1.0 / 2.4) - 0.055,
-    )
 
 
 def sample_catalog(width: int, height: int, settings: Mapping[str, Any]) -> StarCatalog:

@@ -18,6 +18,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
+from png_io import read_rgb16
 from tests.support import minimal_config
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -49,7 +52,9 @@ class PipelineIntegrationTest(unittest.TestCase):
             config = minimal_config()
             config["run"] = {"tag": "integration", "out_dir": str(root / "out")}
             config["wallpaper"] = {"width": 128, "height": 128}
-            config["preview"]["max_size"] = 32
+            # At equal resolution the preview and delivery pixels should match.
+            config["preview"]["max_size"] = 128
+            config["grade"] = {"exr_chroma": 0.65}
             config["sun_positions"] = [
                 {"elevation_deg": -24, "exposure_ev": 5.2},
                 {"elevation_deg": 0, "exposure_ev": -3.44},
@@ -144,6 +149,23 @@ class PipelineIntegrationTest(unittest.TestCase):
 
             manifest = json.loads((run_dir / "manifest.json").read_text())
             self.assertEqual(len(manifest["frames"]), 2)
+            grade = json.loads((run_dir / "grade.json").read_text())
+            self.assertEqual(grade["display"]["view_transform"], "AgX")
+            self.assertEqual(grade["display"]["exr_chroma"], 0.65)
+            self.assertEqual(manifest["sheets"]["anchors"], "contact-sheet-anchors.png")
+            self.assertTrue((run_dir / manifest["sheets"]["anchors"]).exists())
+            for frame in grade["frames"]:
+                self.assertEqual(frame["colorspace"], "Display P3")
+                self.assertTrue(frame["has_iccp"])
+                self.assertIn("gamut_compressed_fraction", frame)
+                path = run_dir / frame["file"]
+                anchor = run_dir / "preview" / "anchors" / path.name
+                fixed = run_dir / "preview" / "fixed" / path.name
+                anchor_codes = read_rgb16(anchor, 128, 128)
+                np.testing.assert_array_equal(anchor_codes, read_rgb16(path, 128, 128))
+                self.assertFalse(
+                    np.array_equal(anchor_codes, read_rgb16(fixed, 128, 128))
+                )
             for relative in (
                 "exr/sky_e-24.000.exr",
                 "exr/sky_e+00.000.exr",
