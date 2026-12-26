@@ -1,8 +1,8 @@
 # 🌅🌌 Solar Dynamic Wallpaper
 
-Generate a sky gradient solar wallpaper for macOS: a desktop background that changes based on the sun position in your location. It aims to be somewhat photorealistic and more artistically pleasing than macOS's [built-in "Solar Gradients" wallpaper](https://24hourwallpaper.com/24hourios/?w=gradient) which features a starless night sky, somewhat boring sunrises/sunsets, and an overly saturated daytime blue. The wallpaper is rendered using [Blender's Multiple Scattering sky model](https://docs.blender.org/manual/en/5.0/render/shader_nodes/textures/sky.html) rather than hand-chosen gradients (as in an earlier version I made, [liddiard/sky-gradients-wallpaper](https://github.com/liddiard/sky-gradients-wallpaper/)).
+Create a sky gradient solar wallpaper for macOS: a desktop background that changes based on the sun's position where you are. It aims to be somewhat photorealistic and more artistically pleasing than macOS's [built-in "Solar Gradients" wallpaper](https://24hourwallpaper.com/24hourios/?w=gradient) which has a starless night sky, somewhat boring sunrises/sunsets, and an excessively saturated daytime blue. The wallpaper is rendered using [Blender's Multiple Scattering sky model](https://docs.blender.org/manual/en/5.0/render/shader_nodes/textures/sky.html) rather than handcrafted gradients (as in an earlier version I made, [liddiard/sky-gradients-wallpaper](https://github.com/liddiard/sky-gradients-wallpaper/)).
 
-The images are sun azimuth-agnostic and only differ by altitude, meaning morning and evening share the same sequence. They intentionally exclude ground and sun disc, and feature a warm horizon that changes color as the sun rises/sets. A star field becomes visible as the sky darkens after sunset.
+The images are sun azimuth-agnostic, differing only by altitude, meaning morning and evening share the same sequence. They intentionally exclude ground or a sun disc and feature a warm horizon that changes color as the sun rises/sets. Stars becomes visible as the sky darkens after sunset.
 
 Sky appearance at various sun altitudes:
 ![Grid of sky gradients, showing nighttime through sunset/sunrise, to midday.](images/contact-sheet-anchors.avif)
@@ -12,13 +12,13 @@ Nighttime sky detail showing stars (not visible in grid above):
 
 ## Pipeline
 
-| stage      | tool                                    | output                                     |
-| ---------- | --------------------------------------- | ------------------------------------------ |
-| 1. render  | Blender 5.3 / Cycles                    | 32-bit float OpenEXR masters, scene-linear  |
-| 2. grade   | Blender AgX luminance + EXR color       | 16-bit Display P3 PNGs with ICC profile     |
-| 3. stars   | numpy                                   | display-space star overlay                 |
-| 4. dither  | numpy                                   | dithered PNGs (display space)              |
-| 5. package | `wallpapper`                            | `.heic` with solar metadata                |
+| stage      | tool                              | output                                     |
+| ---------- | --------------------------------- | ------------------------------------------ |
+| 1. render  | Blender 5.3 / Cycles              | 32-bit float OpenEXR masters, scene-linear |
+| 2. grade   | Blender AgX luminance + EXR color | 16-bit Display P3 PNGs with ICC profile    |
+| 3. stars   | numpy                             | display-space star overlay                 |
+| 4. dither  | numpy                             | dithered PNGs (display space)              |
+| 5. package | `wallpapper`                      | `.heic` with solar metadata                |
 
 Each stage is runnable on its own.
 
@@ -35,26 +35,26 @@ Each stage is runnable on its own.
 
 Note: Blender scripts (`render_sky.py`, `grade_sky.py`) use Blender's bundled Python and numpy instead, so they are run through `blender` rather than `uv`.
 
-I'd recommend replacing `run-01` with a more descriptive name throughout:
+If desired, you can replace `main` with a custom tag name to experiment and save outputs with different named "looks":
 
 ```bash
 # 1. Render masters + review sheets
-blender -b --factory-startup --python-exit-code 1 -P scripts/render_sky.py -- --tag run-01
+blender -b --factory-startup --python-exit-code 1 -P scripts/render_sky.py -- --tag main
 
 # 2. Grade to 16-bit Display P3 PNGs
-blender -b --factory-startup --python-exit-code 1 -P scripts/grade_sky.py -- --run out/run-01
+blender -b --factory-startup --python-exit-code 1 -P scripts/grade_sky.py -- --run out/main
 
 # 3. Composite the night star field
-uv run python scripts/add_stars.py --run out/run-01
+uv run python scripts/add_stars.py --run out/main
 
 # 4. Dither (reads png-stars/ when present)
-uv run python scripts/dither_pngs.py --run out/run-01
+uv run python scripts/dither_pngs.py --run out/main
 
 # 5. Package
-uv run python scripts/build_wallpaper.py --run out/run-01 --output out/run-01/wallpaper.heic
+uv run python scripts/build_wallpaper.py --run out/main --output out/main/wallpaper.heic
 
 # Optional: verify the finished HEIC does not band
-uv run python scripts/check_banding.py --run out/run-01 --heic out/run-01/wallpaper.heic
+uv run python scripts/check_banding.py --run out/main --heic out/main/wallpaper.heic
 ```
 
 In Finder, right-click the output .heic file and choose "Set Desktop Picture" to apply it.
@@ -68,7 +68,7 @@ Useful flags:
 
 ## Configuration
 
-`config/sky.json` defines the render, per-frame exposure and post-processing settings captured in each run's `manifest.json`. To experiment with different render parameters, use a copy of the config or adjust `sky.json` and render with a new `--tag`.
+`config/sky.json` defines the render, per-frame exposure, and post-processing settings captured in each run's `manifest.json`. To experiment with different render parameters, use a copy of the config or adjust `sky.json` and render with a new `--tag` value.
 
 | key                      | meaning                                                                              |
 | ------------------------ | ------------------------------------------------------------------------------------ |
@@ -76,7 +76,7 @@ Useful flags:
 | `sky.*`                  | base aerosol / air / ozone density, observer altitude, default sun azimuth           |
 | `camera.*`               | fixed heading, vertical FOV, and the elevation of the bottom frame edge              |
 | `sun_positions`          | frames: elevation, exposure, optional azimuth, and per-frame `sky` overrides         |
-| `grade.exr_chroma`       | EXR color blend shared by review previews and full-size PNGs                          |
+| `grade.exr_chroma`       | EXR color blend shared by review previews and full-size PNGs                         |
 | `stars.*`                | night star count/seed, fade elevations, temperature/brightness model, halo           |
 | `delivery.dither`        | dither amplitude (in 8-bit code steps), grain size, seed                             |
 
@@ -84,7 +84,7 @@ For details on all settings, see the [config readme](config/README.md).
 
 ## Review loop
 
-Script #1 under [Usage](#usage) also writes a manifest, per-frame previews, and two labeled contact sheets: one at a fixed exposure, the other with each frame's configured exposure applied. `manifest.json` records every parameter, per-frame luminance statistics, and self-check results. Sun azimuth is verified by rendering the disc and locating it, and a luminance-jump test ensures the ground doesn't enter the frame.
+Script #1 under [Usage](#usage) also writes a manifest, per-frame previews, and two labeled contact sheets: one at a fixed exposure, the other with each frame's configured exposure applied. `manifest.json` records every parameter, per-frame luminance statistics, and self-check results. Sun azimuth is verified by rendering the disc and locating it, and a luminance-jump test ensures the ground hasn't entered the frame.
 
 The anchor contact sheet and atmosphere sweeps use the delivery grade, applied to small EXRs. The fixed sheet applies the same grade at `preview.fixed_ev`. Set `grade.exr_chroma` in `sky.json` to keep the blend in sync between previews and delivery. To compare grades using the same EXRs and exposure without replacing an existing grade:
 
@@ -123,15 +123,13 @@ uv run ruff format scripts tests
 uv run ruff check scripts tests
 ```
 
-The regression suite uses the standard library's `unittest` and needs no
-Blender installation for the unit tests:
+The testing suite uses the standard library's `unittest`:
 
 ```bash
 uv run python -m unittest discover -s tests -t .
 ```
 
-An opt-in end-to-end test runs the full pipeline at 128×128. It needs Blender,
-ImageMagick, wallpapper, Swift and the macOS Display P3 profile:
+An opt-in end-to-end test runs the full pipeline at 128×128. It needs Blender, ImageMagick, wallpapper, Swift, and the macOS Display P3 profile:
 
 ```bash
 SOLAR_INTEGRATION=1 uv run python -m unittest tests.test_integration -v
