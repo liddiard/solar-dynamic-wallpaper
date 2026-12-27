@@ -8,6 +8,8 @@ The render stage reads `sky.json` directly. Later stages do not: `grade_sky.py`,
 `add_stars.py` and `dither_pngs.py` read the config snapshot embedded in
 `<run>/manifest.json`. Editing `sky.json` after a render therefore has no effect
 on that run — give the new look a new `run.tag` and re-render.
+To change only the grade's EXR color blend, use `grade_sky.py --exr-chroma` with
+`--output-run` to keep the existing grade and reuse its masters and exposure.
 
 ## Conventions
 
@@ -35,13 +37,14 @@ on that run — give the new look a new `run.tag` and re-render.
 | `sky`           | yes      | `render_sky.py`                 | The physical sky model                                |
 | `camera`        | yes      | `render_sky.py`                 | Framing and lens                                      |
 | `sun_positions` | yes      | `render_sky.py`                 | Frames, exposure, per-frame azimuth and sky overrides |
-| `preview`       | yes      | `render_sky.py`, `grade_sky.py` | Review previews **and the delivered grade**           |
+| `preview`       | yes      | `render_sky.py`                 | Review previews and contact sheets                    |
+| `grade`         | no       | `render_sky.py`, `grade_sky.py`  | EXR color blend for previews and delivery             |
 | `stars`         | no       | `add_stars.py`                  | The post-grade night star overlay                     |
 | `delivery`      | no       | `dither_pngs.py`                | Final display-space dither                            |
 
 Within a required block, every key is read explicitly except
 `camera.sensor_mm`, which defaults to `36.0`. Omitting a required key raises an
-error before anything is rendered. The optional `stars`, `delivery` and
+error before anything is rendered. The optional `grade`, `stars`, `delivery` and
 `wallpaper` blocks fall back to built-in defaults; see their sections.
 
 ## `run`
@@ -267,23 +270,31 @@ uses an interpolated exposure, the base `sky` settings and
 
 ## `preview`
 
-> **This block is not all preview-only.** `display_device`, `view_transform`,
-> `look` and `gamma` define the **delivered** grade too. Only `enabled`,
-> `max_size` and `fixed_ev` are review-only.
+The renderer applies the delivery grade to small EXRs for its preview frames
+and sweeps. Older configs' `preview.display_device`, `view_transform`, `look`
+and `gamma` keys are ignored.
 
-| Option           | Meaning                                                                                                                                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `enabled`        | Render review previews and contact sheets. Masters and the manifest are still produced when false; only the previews and sheets are skipped.                                                                             |
-| `max_size`       | Longest edge of a preview PNG in pixels. The master is scaled down to fit; previews are never upscaled. Also used for sweep renders.                                                                                     |
-| `display_device` | Display colour space used for previews and for the graded PNGs. Must be a device exposed by Blender's OCIO config. `build_wallpaper.py` expects the final HEIC to be Display P3.                                         |
-| `view_transform` | Display transform (tone mapping) used for previews and the grade. See Blender's [Color Spaces documentation](https://docs.blender.org/manual/en/latest/render/color_management/color_spaces.html) for available options. |
-| `look`           | OCIO look applied on top of the view transform, such as an ACES 2.0 contrast look. `"None"` means no additional look.                                                                                                    |
-| `gamma`          | Extra gamma correction applied after the display transform. `1.0` is neutral.                                                                                                                                            |
-| `fixed_ev`       | Exposure in stops for the "fixed" contact sheet only. It shows the honest day-to-night luminance progression and is not used for grading.                                                                                |
+| Option     | Meaning                                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`  | Render review previews and contact sheets during a batch. When false, the batch still writes masters and the manifest.                     |
+| `max_size` | Longest edge of a preview render in pixels, capped at master resolution. Also used for sweep renders.                                     |
+| `fixed_ev` | Exposure in stops for the fixed contact sheet. The anchor sheet and full-size grade use each frame's configured exposure.                  |
 
 Per-frame exposure is not configured here. It lives with the sun position in
 `sun_positions[].exposure_ev`, so the altitude and its associated exposure are
 edited together.
+
+## `grade`
+
+The hybrid grade uses a fixed AgX / Display P3 reference (`look: "None"`,
+`gamma: 1.0`) for luminance and restores color from the EXR.
+
+| Option       | Meaning                                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `exr_chroma` | Color blend from `0` (AgX reference color) to `1` (full EXR color restoration, the default). Luminance stays the same.   |
+
+`grade_sky.py --exr-chroma` overrides the run's recorded value for the full-size
+PNGs only. Existing manifests without a `grade` block default to `1.0`.
 
 ## `stars`
 
@@ -418,6 +429,5 @@ frame whose `sky` object overrides the same setting.
 - **Resolution is shared**: `wallpaper.width/height` sizes the masters, the
   graded PNGs, the star field and therefore the HEIC. Changing it changes the
   star pattern's pixel layout too.
-- **Colour settings are delivery settings**: `display_device`,
-  `view_transform`, `look` and `gamma` must be what you want in the wallpaper,
-  not just what looks good in the preview.
+- **Preview and delivery share the hybrid grade**: `grade.exr_chroma` controls
+  colour in the renderer's contact sheets and the full-size PNGs.

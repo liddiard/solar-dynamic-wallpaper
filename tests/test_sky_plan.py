@@ -156,6 +156,17 @@ class ValidateConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing keys"):
             sky_plan.validate_config(config)
 
+    def test_exr_chroma_defaults_for_old_runs(self) -> None:
+        self.assertEqual(sky_plan.exr_chroma(minimal_config()), 1.0)
+
+    def test_invalid_exr_chroma_is_rejected(self) -> None:
+        for value in (-0.1, 1.1, "0.5", True, float("nan")):
+            with self.subTest(value=value):
+                config = minimal_config()
+                config["grade"] = {"exr_chroma": value}
+                with self.assertRaisesRegex(ValueError, "grade.exr_chroma"):
+                    sky_plan.validate_config(config)
+
     def test_frame_bottom_below_ground_guard_is_rejected(self) -> None:
         config = minimal_config()
         config["camera"]["frame_bottom_elevation_deg"] = 0.4

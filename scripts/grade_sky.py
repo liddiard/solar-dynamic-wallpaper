@@ -1,33 +1,27 @@
-"""Grade approved sky masters into display-referred 16-bit PNGs.
-
-Runs inside Blender because the ACES 2.0 / Display P3 view transform lives in
-Blender's OCIO config; doing it here keeps the grade identical to the previews
-that were signed off.
+"""Grade sky masters to Display P3 using AgX luminance and EXR color.
 
     blender -b --factory-startup --python-exit-code 1 -P scripts/grade_sky.py -- \
-        --run out/delivery-2560x1664 [--elevations +20,0,-18] [--force]
+        --run out/main [--output-run out/hybrid-review] [--elevations=-2,6,24]
 
-The exposure for each frame comes from `exposure_ev` in the run's manifest, so
-the graded output and the approved contact sheet can never drift apart without
-the manifest changing too.
+Each frame uses its recorded exposure and the run's EXR color blend.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import bpy
-import numpy as np
 
 # Blender runs `-P` files without adding their directory to sys.path, so the
 # sibling modules below are not importable until it is.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from color import LUMA_WEIGHTS
+from color import GAMUT_KNEE
 from manifests import GradeFrame, GradeManifest
 from pipeline import (
     load_json,
@@ -36,111 +30,55 @@ from pipeline import (
     select_frames,
     write_json_atomic,
 )
-from png_checks import PNG_BIT_DEPTH, PNG_COLOR_TYPE_RGB, check_png_header
-from png_util import png_header
-from sky_plan import wallpaper_size
+from png_checks import PNG_BIT_DEPTH
+from sky_grade import AGX_DISPLAY, grade_frame
+from sky_plan import exr_chroma, wallpaper_size
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     """Parse grading flags."""
     parser = argparse.ArgumentParser(
         prog="grade_sky.py",
-        description="Grade sky masters to 16-bit Display P3 PNGs.",
+        description="Grade sky masters to 16-bit Display P3 with AgX luminance.",
     )
     parser.add_argument("--run", required=True, help="run directory with manifest.json")
+    parser.add_argument(
+        "--output-run", help="new run directory that reuses the masters"
+    )
     parser.add_argument(
         "--elevations",
         help="comma-separated subset to grade, e.g. '+20,0,-18'",
     )
+    parser.add_argument(
+        "--exr-chroma",
+        type=float,
+        help="override the run's color blend: 0 (AgX) to 1 (full restoration)",
+    )
     parser.add_argument("--force", action="store_true")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.exr_chroma is not None and not 0 <= args.exr_chroma <= 1:
+        parser.error("--exr-chroma must be between 0 and 1")
+    return args
 
 
-def configure_output(scene: bpy.types.Scene, config: Mapping[str, Any]) -> None:
-    """Match the signed-off preview transform and write 16-bit 4:4:4 PNGs."""
-    preview = config["preview"]
-    scene.display_settings.display_device = preview["display_device"]
-    scene.view_settings.view_transform = preview["view_transform"]
-    scene.view_settings.look = preview["look"]
-    scene.view_settings.gamma = float(preview["gamma"])
-
-    settings = scene.render.image_settings
-    settings.file_format = "PNG"
-    settings.color_mode = "RGB"
-    settings.color_depth = str(PNG_BIT_DEPTH)
-    settings.compression = 15
-
-
-def load_image(path: Path) -> bpy.types.Image:
-    """Load an image from disk without reusing an existing datablock."""
-    return bpy.data.images.load(str(path), check_existing=False)
-
-
-def measure_png(path: Path) -> dict[str, Any]:
-    """Reload a graded PNG and report the properties the handoff depends on."""
-    header = png_header(path)
-    image = load_image(path)
-    try:
-        width, height = image.size
-        buffer = np.empty(width * height * image.channels, dtype=np.float32)
-        image.pixels.foreach_get(buffer)
-        pixels = buffer.reshape(height, width, image.channels)[:, :, :3]
-        luma = pixels @ LUMA_WEIGHTS
-        return {
-            **header,
-            "colorspace": image.colorspace_settings.name,
-            "mean": float(luma.mean()),
-            "max": float(luma.max()),
-            "white_clip_fraction": float((pixels >= 0.999).mean()),
-            "black_clip_fraction": float((pixels <= 0.001).mean()),
-        }
-    finally:
-        bpy.data.images.remove(image)
-
-
-def grade_frame(
-    scene: bpy.types.Scene,
-    source: Path,
-    destination: Path,
-    exposure: float,
-) -> None:
-    """Apply `exposure` and the display transform, then write one PNG."""
-    scene.view_settings.exposure = float(exposure)
-    image = load_image(source)
-    try:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        image.save_render(str(destination), scene=scene)
-    finally:
-        bpy.data.images.remove(image)
-
-
-def main() -> int:
-    """Grade every requested frame and write grade.json."""
-    args = parse_args(script_argv())
-    run_dir = repo_path(args.run)
-    manifest = load_json(run_dir / "manifest.json")
-    config = manifest["config"]
-    preview = config["preview"]
-
-    try:
-        frames = select_frames(manifest["frames"], args.elevations)
-    except ValueError as error:
-        raise RuntimeError(str(error)) from error
-
-    png_dir = run_dir / "png"
-    if png_dir.exists() and any(png_dir.glob("*.png")) and not args.force:
-        raise RuntimeError(
-            f"{png_dir} already holds graded PNGs; pass --force to replace them"
-        )
-
+def grade_run(
+    run_dir: Path,
+    staging: Path,
+    manifest: Mapping[str, Any],
+    frames: Sequence[Mapping[str, Any]],
+    strength: float,
+) -> GradeManifest:
+    """Grade the selected masters into staging before publishing the run."""
     scene = bpy.context.scene
-    configure_output(scene, config)
+    size = wallpaper_size(manifest["config"])
+    png_dir = staging / "png"
+    png_dir.mkdir()
+    reference = staging / "agx-reference.png"
 
     graded: list[GradeFrame] = []
-    print(f"grading {len(frames)} frames -> {png_dir}")
-    print(f"{'elev':>7} {'ev':>7} {'size':>12} {'mean':>7} {'max':>7} {'clip':>7}")
+    print(f"{'elev':>7} {'ev':>7} {'size':>12} {'mean':>7} {'max':>7} {'gamut':>8}")
     for frame in frames:
         source = run_dir / frame["master"]
         destination = png_dir / f"{Path(frame['master']).stem}.png"
@@ -150,15 +88,16 @@ def main() -> int:
             if "exposure_ev" in frame
             else frame["preview_ev_anchors"]
         )
-        grade_frame(scene, source, destination, exposure)
+        stats = grade_frame(
+            scene, source, reference, destination, exposure, strength, size
+        )
 
-        stats = measure_png(destination)
         graded.append(
             {
                 "elevation_deg": frame["elevation_deg"],
                 "sun_azimuth_deg": frame["sun_azimuth_deg"],
                 "ev": exposure,
-                "file": str(destination.relative_to(run_dir)),
+                "file": str(destination.relative_to(staging)),
                 "bytes": destination.stat().st_size,
                 **stats,
             }
@@ -166,44 +105,93 @@ def main() -> int:
         print(
             f"{frame['elevation_deg']:>+7.1f} {exposure:>+7.2f} "
             f"{stats['width']}x{stats['height']:<6} {stats['mean']:>7.4f} "
-            f"{stats['max']:>7.4f} {stats['white_clip_fraction']:>7.4f}"
+            f"{stats['max']:>7.4f} {stats['gamut_compressed_fraction']:>8.2%}"
         )
 
-    for entry in graded:
-        check_png_header(
-            entry,
-            label=entry["file"],
-            bit_depth=PNG_BIT_DEPTH,
-            color_type=PNG_COLOR_TYPE_RGB,
-            require_iccp=True,
-        )
-
-    width, height = wallpaper_size(config)
-    payload: GradeManifest = {
+    return {
         "schema": SCHEMA_VERSION,
         "run": manifest["run"],
         "camera": manifest["camera"],
         "display": {
-            "device": preview["display_device"],
-            "view_transform": preview["view_transform"],
-            "look": preview["look"],
-            "gamma": preview["gamma"],
+            **AGX_DISPLAY,
+            "chroma_source": "Linear Rec.709 EXR",
+            "exr_chroma": strength,
+            "gamut_knee": GAMUT_KNEE,
         },
         "output": {
             "format": "PNG",
             "bit_depth": PNG_BIT_DEPTH,
             "color_mode": "RGB",
-            "width": width,
-            "height": height,
+            "width": size[0],
+            "height": size[1],
         },
         "frames": graded,
     }
-    destination = run_dir / "grade.json"
-    write_json_atomic(destination, payload)
 
-    total_mb = sum(entry["bytes"] for entry in graded) / 1e6
-    print(f"\nwrote {len(graded)} PNGs, {total_mb:.1f} MB")
-    print(f"grade manifest: {destination}")
+
+def reference_run_manifest(
+    run_dir: Path, manifest: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Copy the source manifest with paths that work from a separate output run."""
+    frames = []
+    for frame in manifest["frames"]:
+        paths = {
+            key: str(run_dir / frame[key])
+            for key in ("master", "anchor_preview", "fixed_preview")
+            if frame.get(key)
+        }
+        frames.append({**frame, **paths})
+    sheets = {
+        name: str(run_dir / path) for name, path in manifest.get("sheets", {}).items()
+    }
+    return {**manifest, "frames": frames, "sheets": sheets}
+
+
+def main() -> int:
+    """Grade a run, then publish its frames and manifest."""
+    args = parse_args(script_argv())
+    run_dir = repo_path(args.run).resolve()
+    output_run = repo_path(args.output_run) if args.output_run else run_dir
+    manifest = load_json(run_dir / "manifest.json")
+    strength = (
+        exr_chroma(manifest["config"]) if args.exr_chroma is None else args.exr_chroma
+    )
+    try:
+        frames = select_frames(manifest["frames"], args.elevations)
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
+
+    png_dir = output_run / "png"
+    if args.output_run and output_run.exists():
+        raise RuntimeError(f"--output-run must be a new directory: {output_run}")
+    if any(png_dir.glob("*.png")) and not args.force:
+        raise RuntimeError(
+            f"{png_dir} already holds graded PNGs; pass --force to replace them"
+        )
+
+    output_run.parent.mkdir(parents=True, exist_ok=True)
+    print(f"grading {len(frames)} frames -> {png_dir} (EXR chroma {strength:g})")
+    with tempfile.TemporaryDirectory(
+        prefix=".grade-", dir=output_run.parent
+    ) as scratch:
+        staging = Path(scratch)
+        payload = grade_run(run_dir, staging, manifest, frames, strength)
+        write_json_atomic(staging / "grade.json", payload)
+        if args.output_run:
+            write_json_atomic(
+                staging / "manifest.json", reference_run_manifest(run_dir, manifest)
+            )
+            output_run.mkdir()
+            (staging / "manifest.json").replace(output_run / "manifest.json")
+        png_dir.mkdir(exist_ok=True)
+        for frame in payload["frames"]:
+            path = frame["file"]
+            (staging / path).replace(output_run / path)
+        (staging / "grade.json").replace(output_run / "grade.json")
+
+    total_mb = sum(entry["bytes"] for entry in payload["frames"]) / 1e6
+    print(f"\nwrote {len(frames)} PNGs, {total_mb:.1f} MB")
+    print(f"grade manifest: {output_run / 'grade.json'}")
     return 0
 
 

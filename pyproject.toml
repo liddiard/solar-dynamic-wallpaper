@@ -42,6 +42,7 @@ known-first-party = [
     "png_io",
     "png_util",
     "render_sky",
+    "sky_grade",
     "sky_plan",
     "sky_scene",
     "stars",

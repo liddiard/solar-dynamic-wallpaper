@@ -101,6 +101,21 @@ def load_config(path: str | Path) -> dict[str, Any]:
     return config
 
 
+def exr_chroma(config: Mapping[str, Any]) -> float:
+    """Resolve the color blend shared by previews and full-size grading."""
+    grade = config.get("grade", {})
+    if not isinstance(grade, Mapping):
+        raise TypeError("grade must be an object")
+    strength = grade.get("exr_chroma", 1.0)
+    if (
+        isinstance(strength, bool)
+        or not isinstance(strength, (int, float))
+        or not 0 <= strength <= 1
+    ):
+        raise ValueError("grade.exr_chroma must be a number between 0 and 1")
+    return float(strength)
+
+
 def validate_config(config: Mapping[str, Any]) -> None:
     """Raise `ValueError` if required keys are missing or values are unusable."""
     missing = [key for key in REQUIRED_KEYS if key not in config]
@@ -135,6 +150,7 @@ def validate_config(config: Mapping[str, Any]) -> None:
     if duplicates:
         raise ValueError(f"sun_positions has duplicate elevations: {duplicates}")
 
+    exr_chroma(config)
     if "stars" in config:
         stars.validate_settings(stars.resolve_settings(config))
 

@@ -53,17 +53,6 @@ def apply_camera(plan: CameraPlan, camera_object: bpy.types.Object) -> None:
     bpy.context.view_layer.update()
 
 
-def apply_view(config: Mapping[str, Any], exposure: float) -> None:
-    """Set the display transform used for previews; masters are unaffected."""
-    preview = config["preview"]
-    scene = bpy.context.scene
-    scene.display_settings.display_device = preview["display_device"]
-    scene.view_settings.view_transform = preview["view_transform"]
-    scene.view_settings.look = preview["look"]
-    scene.view_settings.gamma = float(preview["gamma"])
-    scene.view_settings.exposure = float(exposure)
-
-
 def build_scene(
     config: Mapping[str, Any],
 ) -> tuple[bpy.types.Scene, bpy.types.Object, bpy.types.ShaderNodeTexSky]:
@@ -123,5 +112,4 @@ def build_scene(
     cycles.use_denoising = bool(config["render"]["denoise"])
     cycles.seed = int(config["render"]["seed"])
 
-    apply_view(config, 0.0)
     return scene, camera, sky

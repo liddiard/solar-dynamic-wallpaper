@@ -23,9 +23,9 @@ import itertools
 import json
 import math
 import os
-import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -51,6 +51,7 @@ from pipeline import (
     script_argv,
     write_json_atomic,
 )
+from sky_grade import grade_frame
 
 SCHEMA_VERSION = 3
 
@@ -157,35 +158,21 @@ def config_digest(config: Mapping[str, Any]) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def use_exr_output(scene: bpy.types.Scene, config: Mapping[str, Any]) -> None:
-    """Configure 32-bit float RGB OpenEXR output for masters."""
+def render_exr(
+    scene: bpy.types.Scene,
+    config: Mapping[str, Any],
+    path: Path,
+    size: tuple[int, int],
+) -> float:
+    """Render an unexposed scene-linear RGB EXR and return its wall-clock time."""
     settings = scene.render.image_settings
     settings.file_format = "OPEN_EXR"
     settings.color_mode = "RGB"
     settings.color_depth = str(config["render"]["color_depth"])
     settings.exr_codec = config["render"]["exr_codec"]
 
-
-def use_png_output(scene: bpy.types.Scene) -> None:
-    """Configure 8-bit RGB PNG output for review previews."""
-    settings = scene.render.image_settings
-    settings.file_format = "PNG"
-    settings.color_mode = "RGB"
-    settings.color_depth = "8"
-    settings.compression = 15
-
-
-def render_still(
-    scene: bpy.types.Scene,
-    path: Path,
-    width: int,
-    height: int,
-    exposure: float,
-) -> float:
-    """Render one still to `path` and return its wall-clock duration in seconds."""
-    scene.render.resolution_x = int(width)
-    scene.render.resolution_y = int(height)
-    scene.view_settings.exposure = float(exposure)
+    scene.render.resolution_x, scene.render.resolution_y = size
+    scene.view_settings.exposure = 0.0
     path.parent.mkdir(parents=True, exist_ok=True)
     scene.render.filepath = str(path)
     started = time.perf_counter()
@@ -386,8 +373,7 @@ def azimuth_test(
 
         direction = sky_plan.direction_vector(sun_azimuth, AZIMUTH_TEST_ELEVATION_DEG)
         predicted = world_to_camera_view(scene, camera, Vector(direction) * 1000.0)
-        use_exr_output(scene, config)
-        render_still(scene, path, AZIMUTH_TEST_SIZE, AZIMUTH_TEST_SIZE, 0.0)
+        render_exr(scene, config, path, (AZIMUTH_TEST_SIZE, AZIMUTH_TEST_SIZE))
         pixels, _ = read_pixels(path)
         luma = pixels[:, :, :3] @ LUMA_WEIGHTS
     finally:
@@ -458,7 +444,6 @@ def describe_look(
 ) -> str:
     """One-line description of the look, printed above a contact sheet."""
     sky = config["sky"]
-    preview = config["preview"]
     azimuths = sorted({frame.sun_azimuth_deg for frame in frames})
     azimuth_text = "/".join(f"{value:.0f}" for value in azimuths)
     override_text = (
@@ -476,7 +461,7 @@ def describe_look(
         f"ozone {float(sky['ozone_density']):.2f} | "
         f"alt {float(sky['altitude_m']):.0f} m"
         f"{override_text} | "
-        f"{preview['view_transform']} / {preview['display_device']}"
+        f"Display P3 | EXR chroma {sky_plan.exr_chroma(config):g}"
     )
 
 
@@ -576,25 +561,6 @@ def run_scene_checks(
     return checks
 
 
-def render_preview_pair(
-    scene: bpy.types.Scene,
-    run_dir: Path,
-    name: str,
-    width: int,
-    height: int,
-    exposure_ev: float,
-    fixed_ev: float,
-) -> tuple[Path, Path]:
-    """Render the per-frame anchor and fixed-exposure review previews."""
-    use_png_output(scene)
-    anchor = run_dir / "preview" / "anchors" / f"{name}.png"
-    render_still(scene, anchor, width, height, exposure_ev)
-    fixed = run_dir / "preview" / "fixed" / f"{name}.png"
-    render_still(scene, fixed, width, height, fixed_ev)
-    scene.view_settings.exposure = 0.0
-    return anchor, fixed
-
-
 def build_manifest(
     args: argparse.Namespace,
     config: dict[str, Any],
@@ -631,28 +597,30 @@ def run_batch(
     args: argparse.Namespace,
     config: dict[str, Any],
     run_dir: Path,
+    scratch: Path,
 ) -> int:
     """Render every configured elevation, previews, sheets and manifest."""
     camera_plan = sky_plan.plan_camera(config)
     scene, camera, sky = sky_scene.build_scene(config)
     plans = resolve_plans(config, args.elevations)
 
-    scratch = run_dir / ".scratch"
-    scratch.mkdir(parents=True, exist_ok=True)
     checks = run_scene_checks(scene, camera, sky, config, camera_plan, plans, scratch)
 
     preview_config = config["preview"]
     previews_enabled = bool(preview_config["enabled"]) and not args.no_previews
-    width, height = sky_plan.wallpaper_size(config)
-    preview_width, preview_height = preview_size(config, width, height)
+    master_size = sky_plan.wallpaper_size(config)
+    thumbnail_size = preview_size(config, *master_size)
     fixed_ev = float(preview_config["fixed_ev"])
+    strength = sky_plan.exr_chroma(config)
+    thumbnail = scratch / "thumbnail.exr"
+    reference = scratch / "agx-reference.png"
 
     frames: list[dict[str, Any]] = []
     anchor_entries: list[tuple[str, Path]] = []
     fixed_entries: list[tuple[str, Path]] = []
 
     print(
-        f"rendering {len(plans)} frames at {width}x{height} "
+        f"rendering {len(plans)} frames at {master_size[0]}x{master_size[1]} "
         f"({config['render']['samples']} sample(s), master color space is "
         f"Blender's working space)"
     )
@@ -666,9 +634,8 @@ def run_batch(
         name = sky_plan.frame_name(elevation)
         sky_scene.apply_frame(sky, frame_plan)
 
-        use_exr_output(scene, config)
         exr_path = run_dir / "exr" / f"{name}.exr"
-        exr_seconds = render_still(scene, exr_path, width, height, 0.0)
+        exr_seconds = render_exr(scene, config, exr_path, master_size)
 
         stats = load_frame_stats(exr_path)
         if stats["non_finite"]:
@@ -685,15 +652,16 @@ def run_batch(
         fixed_preview: Path | None = None
 
         if previews_enabled:
-            anchor_preview, fixed_preview = render_preview_pair(
-                scene,
-                run_dir,
-                name,
-                preview_width,
-                preview_height,
-                exposure_ev,
-                fixed_ev,
-            )
+            # Both exposures use the same small, scene-linear render.
+            render_exr(scene, config, thumbnail, thumbnail_size)
+            anchor_preview = run_dir / "preview" / "anchors" / f"{name}.png"
+            fixed_preview = run_dir / "preview" / "fixed" / f"{name}.png"
+
+            for path, ev in ((anchor_preview, exposure_ev), (fixed_preview, fixed_ev)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                grade_frame(
+                    scene, thumbnail, reference, path, ev, strength, thumbnail_size
+                )
 
             anchor_entries.append(
                 (
@@ -766,7 +734,6 @@ def run_batch(
 
     manifest = build_manifest(args, config, camera_plan, checks, frames, sheets)
     write_json_atomic(run_dir / "manifest.json", manifest)
-    shutil.rmtree(scratch, ignore_errors=True)
 
     total_mb = manifest["totals"]["master_bytes"] / 1e6
     print(
@@ -777,8 +744,7 @@ def run_batch(
     for label, sheet in sheets.items():
         print(f"{label} sheet: {run_dir / sheet}")
     print(
-        "note: preview exposures are a review aid, not the final grade; "
-        "masters carry no exposure."
+        "note: masters carry no exposure; the anchor previews use the recorded grade."
     )
     return 0
 
@@ -833,19 +799,20 @@ def run_sweep(
     args: argparse.Namespace,
     config: dict[str, Any],
     run_dir: Path,
+    scratch: Path,
 ) -> int:
     """Render a one- or two-axis parameter grid as previews only."""
     axes = parse_sweep_axes(args.sweep)
 
     scene, camera, sky = sky_scene.build_scene(config)
 
-    preview_width, preview_height = preview_size(
-        config, *sky_plan.wallpaper_size(config)
-    )
+    thumbnail_size = preview_size(config, *sky_plan.wallpaper_size(config))
+    thumbnail = scratch / "thumbnail.exr"
+    reference = scratch / "agx-reference.png"
+    strength = sky_plan.exr_chroma(config)
     elevation = float(args.sweep_elevation)
     base_frame_plan = sky_plan.frame_plan_for(config, elevation)
     sweeps_azimuth = any(key == "sky.sun_azimuth_deg" for key, _ in axes)
-    use_png_output(scene)
 
     combinations = list(itertools.product(*(values for _, values in axes)))
     columns = len(axes[1][1]) if len(axes) == 2 else len(axes[0][1])
@@ -887,7 +854,10 @@ def run_sweep(
         exposure = frame_plan.exposure_ev
         label, slug = sweep_cell_text(axes, combination)
         path = sweep_dir / f"{index:02d}_{slug}.png"
-        render_still(scene, path, preview_width, preview_height, exposure)
+        render_exr(scene, config, thumbnail, thumbnail_size)
+        grade_frame(
+            scene, thumbnail, reference, path, exposure, strength, thumbnail_size
+        )
         entries.append((f"{label}", path))
         print(f"  {label}  ->  {path.name}")
 
@@ -899,7 +869,8 @@ def run_sweep(
         entries,
         f"{config['run']['tag']} | sweep at {elevation:+.1f} deg | "
         + azimuth_note
-        + " | ".join(f"{key} in {values}" for key, values in axes),
+        + " | ".join(f"{key} in {values}" for key, values in axes)
+        + f" | Display P3 | EXR chroma {strength:g}",
         columns=columns,
     )
     print(f"sweep sheet: {sheet}")
@@ -936,18 +907,19 @@ def main() -> int:
     if args.approve:
         return write_approval(run_dir)
 
-    if args.sweep:
-        return run_sweep(args, config, run_dir)
-
     manifest_path = run_dir / "manifest.json"
-    if manifest_path.exists() and not args.force:
+    if not args.sweep and manifest_path.exists() and not args.force:
         raise RuntimeError(
             f"{manifest_path} already exists. Runs are never overwritten so a "
             "reviewed look stays on disk; pass a new --tag (or --force to "
             "deliberately replace it)."
         )
 
-    return run_batch(args, config, run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".render-", dir=run_dir) as scratch:
+        if args.sweep:
+            return run_sweep(args, config, run_dir, Path(scratch))
+        return run_batch(args, config, run_dir, Path(scratch))
 
 
 if __name__ == "__main__":
