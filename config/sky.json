@@ -63,16 +63,16 @@
   },
   "sun_positions": [
     {
-      "elevation_deg": -24,
-      "exposure_ev": 5.8
+      "elevation_deg": -21,
+      "exposure_ev": 4.0
     },
     {
-      "elevation_deg": -18,
-      "exposure_ev": 4.4
+      "elevation_deg": -15,
+      "exposure_ev": 2.8
     },
     {
-      "elevation_deg": -12,
-      "exposure_ev": 2.8,
+      "elevation_deg": -9,
+      "exposure_ev": 1.3,
       "sky": {
         "air_density": 1.8,
         "aerosol_density": 0.8
@@ -80,7 +80,7 @@
     },
     {
       "elevation_deg": -6,
-      "exposure_ev": 1.0,
+      "exposure_ev": 0.8,
       "sky": {
         "air_density": 2.0,
         "aerosol_density": 1.0
